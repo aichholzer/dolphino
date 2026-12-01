@@ -240,9 +240,20 @@ test('PocketSmith imports exact native data, pending states, source identity, la
     f.data.transactions.push(
       pocketTransaction(102, { status: 'pending', transaction_account: pocketAccount(9002), amount: -8.5 })
     );
+    await f.pool.query(
+      `INSERT INTO pocketsmith_fetches(account_id,fetched_at,query,account_evidence,pages) VALUES('aged',now()-interval '73 hours','{}','{"age":73}','[]'),('aged',now()-interval '71 hours','{}','{"age":71}','[]')`
+    );
     await f.connect();
     await f.enable();
     await f.finishBackfill();
+    // An import prunes raw responses older than three days. Younger ones stay immutable.
+    const aged = await f.pool.query(
+      "SELECT account_evidence->>'age' age FROM pocketsmith_fetches WHERE account_id='aged'"
+    );
+    assert.deepEqual(
+      aged.rows.map((r) => r.age),
+      ['71']
+    );
     const accounts = (await f.store.listAccounts()).filter((a) => a.id.startsWith('ps_'));
     assert.equal(accounts.length, 2);
     assert.equal(

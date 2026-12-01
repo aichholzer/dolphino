@@ -699,6 +699,8 @@ export function createSimplefinIntegration({
               errors: providerErrors
             }
           ]);
+          // Raw responses are a debugging aid. The trigger lets rows older than three days go.
+          await c.query("DELETE FROM simplefin_fetches WHERE fetched_at < now() - interval '3 days'");
           await store.updateAccount(
             {
               ...account,

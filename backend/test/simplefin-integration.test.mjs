@@ -158,8 +158,16 @@ test(
     assert.equal((await f.store.listAccounts()).length, 1);
     await f.sf.tick();
     assert.equal((await f.store.listTransactions()).length, 0);
+    await f.pool.query(
+      `INSERT INTO simplefin_fetches(source_id,remote_key,fetched_at,coverage,raw) VALUES(gen_random_uuid(),'aged',now()-interval '73 hours','{}','{"age":73}'),(gen_random_uuid(),'aged',now()-interval '71 hours','{}','{"age":71}')`
+    );
     await f.enable();
     await f.sf.tick();
+    // An import prunes raw responses older than three days. Younger ones stay immutable.
+    const ages = (await f.pool.query("SELECT raw->>'age' age FROM simplefin_fetches ORDER BY id")).rows.map(
+      (r) => r.age
+    );
+    assert.deepEqual(ages, ['71', null]);
     let tx = (await f.store.listTransactions())[0];
     assert.equal(tx.amountMinor, '-1234');
     assert.equal((await f.store.listAccounts())[0].balanceMinor, '12010');

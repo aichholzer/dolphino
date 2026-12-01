@@ -2,6 +2,14 @@
 
 All notable changes to dolphino are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## 0.2.32 - 2026-12-01
+
+### Changed
+
+- Raw SimpleFIN and PocketSmith responses are kept for three days, the same as raw Redbark responses. Each import deletes the older ones, and a response stays immutable until it is that old.
+- The database clock now stamps a raw PocketSmith response when it is stored.
+- The first start after upgrading empties both raw response logs once and returns their space to the disk.
+
 ## 0.2.31 - 2026-12-01
 
 ### Changed

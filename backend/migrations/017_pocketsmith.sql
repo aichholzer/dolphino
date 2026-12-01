@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS pocketsmith_categories (
  provider_name text NOT NULL, PRIMARY KEY(user_id,native_id)
 );
 CREATE OR REPLACE FUNCTION reject_pocketsmith_evidence_changes() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF TG_OP='DELETE' AND OLD.fetched_at < now() - interval '3 days' THEN RETURN OLD; END IF;
  IF TG_OP='DELETE' AND account_purge_allowed('live',OLD.account_id) THEN RETURN OLD; END IF;
  RAISE EXCEPTION 'PocketSmith evidence is immutable';
 END $$;

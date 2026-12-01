@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS simplefin_fetches (
  coverage jsonb NOT NULL, raw jsonb NOT NULL
 );
 CREATE OR REPLACE FUNCTION reject_simplefin_evidence_changes() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF TG_OP='DELETE' AND OLD.fetched_at < now() - interval '3 days' THEN RETURN OLD; END IF;
  IF TG_OP='DELETE' AND to_regprocedure('account_purge_allowed(text,text)') IS NOT NULL THEN
   IF EXISTS(SELECT 1 FROM simplefin_accounts WHERE source_id=OLD.source_id AND remote_key=OLD.remote_key AND account_purge_allowed('live',local_id)) THEN RETURN OLD; END IF;
  END IF;

@@ -58,11 +58,11 @@ export function preparePocketSmithImport(rawAccount, batches, source, fetchedAt)
   );
   // Validate every page before any database mutation. Preserve the response
   // evidence separately, so rejected/stale canonical versions cannot overwrite it.
-  return { account, transactions, rawAccount, batches, fetchedAt };
+  return { account, transactions, rawAccount, batches };
 }
 
 export async function applyPocketSmithImport(c, store, prepared) {
-  const { account, transactions, rawAccount, batches, fetchedAt } = prepared;
+  const { account, transactions, rawAccount, batches } = prepared;
   if ((await c.query("SELECT 1 FROM account_tombstones WHERE mode='live' AND account_id=$1", [account.id])).rowCount) {
     return false;
   }
@@ -99,10 +99,14 @@ export async function applyPocketSmithImport(c, store, prepared) {
   );
   for (const batch of batches) {
     await c.query(
-      `INSERT INTO pocketsmith_fetches(account_id,fetched_at,query,account_evidence,pages) VALUES($1,$2,$3,$4,$5)`,
-      [account.id, fetchedAt, batch.query, rawAccount, JSON.stringify(batch.pages)]
+      `INSERT INTO pocketsmith_fetches(account_id,fetched_at,query,account_evidence,pages) VALUES($1,now(),$2,$3,$4)`,
+      [account.id, batch.query, rawAccount, JSON.stringify(batch.pages)]
     );
   }
+
+  // Raw responses are a debugging aid. The database clock stamps them, and the trigger
+  // lets rows older than three days go.
+  await c.query("DELETE FROM pocketsmith_fetches WHERE fetched_at < now() - interval '3 days'");
 
   for (const item of transactions) {
     const { observation, category, tags, sourceUpdatedAt, raw } = item;

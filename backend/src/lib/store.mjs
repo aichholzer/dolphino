@@ -143,7 +143,8 @@ export class Store {
       '015_rule_tags.sql',
       '016_manual_accounts.sql',
       '017_pocketsmith.sql',
-      '018_repeated_observations.sql'
+      '018_repeated_observations.sql',
+      '019_raw_fetch_retention.sql'
     ]) {
       await this.pool.query(await readFile(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
     }

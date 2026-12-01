@@ -245,6 +245,25 @@ test('PostgreSQL stores an observation only when it differs from the one before 
     await assert.rejects(() => pool.query('DELETE FROM provider_observations'), /immutable/);
     await store.ingest({ ...obs, sourceId: 'three', fetchedAt: at(1) });
     assert.equal((await rows()).length, expected.length + 1);
+
+    // The SimpleFIN and PocketSmith response logs are emptied once. A later start leaves them alone.
+    const logged = async () =>
+      (
+        await pool.query(
+          'SELECT (SELECT count(*)::int FROM simplefin_fetches) simplefin,(SELECT count(*)::int FROM pocketsmith_fetches) pocketsmith'
+        )
+      ).rows[0];
+    const log = () =>
+      pool.query(
+        `INSERT INTO simplefin_fetches(source_id,remote_key,coverage,raw) VALUES(gen_random_uuid(),'remote','{}','{}');
+         INSERT INTO pocketsmith_fetches(account_id,fetched_at,query,account_evidence,pages) VALUES('account',now(),'{}','{}','[]')`
+      );
+    await log();
+    await store.migrate();
+    assert.deepEqual(await logged(), { simplefin: 1, pocketsmith: 1 });
+    await pool.query("DELETE FROM data_migrations WHERE name='019_raw_fetch_retention'");
+    await store.migrate();
+    assert.deepEqual(await logged(), { simplefin: 0, pocketsmith: 0 });
   } finally {
     await pool.end();
     await admin.query(`DROP SCHEMA ${schema} CASCADE`);
