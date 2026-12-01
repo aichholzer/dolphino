@@ -2,6 +2,13 @@
 
 All notable changes to dolphino are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## 0.2.29 - 2026-12-01
+
+### Fixed
+
+- Every poll stored each transaction in its window as a new observation, changed or unchanged, and the observation table grew with every poll. An observation is now stored when it differs from the one fetched before it. Redbark, SimpleFIN and PocketSmith imports all go through this path.
+- The first start after upgrading removes the repeats already stored. It keeps the first observation of each run of identical ones, with its id, fetch time and fingerprint, and the space goes back to the disk when the migration commits. The observation table is locked until it finishes.
+
 ## 0.2.28 - 2026-12-01
 
 ### Fixed

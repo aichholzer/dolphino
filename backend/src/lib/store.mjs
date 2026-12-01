@@ -142,7 +142,8 @@ export class Store {
       '014_categories_tags.sql',
       '015_rule_tags.sql',
       '016_manual_accounts.sql',
-      '017_pocketsmith.sql'
+      '017_pocketsmith.sql',
+      '018_repeated_observations.sql'
     ]) {
       await this.pool.query(await readFile(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
     }
@@ -462,8 +463,17 @@ export class Store {
     );
     const payload = { ...o, fetchedAt };
     const fingerprint = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    // A fetch that repeats the observation before it stores nothing. A provider that
+    // returns to an earlier state differs from the observation before it and is stored.
     await c.query(
-      `INSERT INTO provider_observations(mode,provider,account_id,source_id,transaction_id,fetched_at,payload,fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+      `INSERT INTO provider_observations(mode,provider,account_id,source_id,transaction_id,fetched_at,payload,fingerprint)
+       SELECT $1::text,$2::text,$3::text,$4::text,$5::uuid,$6::timestamptz,$7::jsonb,$8::text WHERE NOT EXISTS(
+         SELECT 1 FROM (
+           SELECT transaction_id,payload FROM provider_observations
+           WHERE mode=$1 AND provider=$2 AND account_id=$3 AND source_id=$4 AND fetched_at<=$6
+           ORDER BY fetched_at DESC,id DESC LIMIT 1
+         ) previous WHERE previous.transaction_id=$5 AND previous.payload-'fetchedAt'=$7::jsonb-'fetchedAt'
+       ) ON CONFLICT DO NOTHING`,
       [this.mode, provider, o.accountId, o.sourceId, id, fetchedAt, payload, fingerprint]
     );
     const canonical = (await c.query('SELECT * FROM transactions WHERE id=$1', [id])).rows[0];

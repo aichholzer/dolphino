@@ -118,7 +118,9 @@ test(
       assert.equal((await store.listTransactions()).length, 1);
       assert.equal((await pool.query('SELECT count(*)::int n FROM source_aliases')).rows[0].n, 1);
       assert.equal((await store.report({ month: '2026-09', currency: 'AUD' })).expensesMinor, '1250');
-      assert((await pool.query('SELECT count(*)::int n FROM provider_observations')).rows[0].n >= 3);
+      // Three fetches of one unchanged transaction: every raw response is kept, one observation is.
+      assert.equal((await pool.query('SELECT count(*)::int n FROM redbark_fetches')).rows[0].n, 3);
+      assert.equal((await pool.query('SELECT count(*)::int n FROM provider_observations')).rows[0].n, 1);
       await integration.stop();
       const stopped = fetches;
       clock += 4 * 3600000;

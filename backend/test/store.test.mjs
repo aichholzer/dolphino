@@ -168,3 +168,86 @@ test(
     }
   }
 );
+test('PostgreSQL stores an observation only when it differs from the one before it', { skip: !database }, async () => {
+  const admin = new pg.Pool(database);
+  const schema = `test_${randomUUID().replaceAll('-', '')}`;
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  const pool = new pg.Pool({
+    ...database,
+    options: `-c search_path=${schema}`
+  });
+  const store = new Store(pool, { mode: 'live' });
+  const at = (day) => `2026-09-0${day}T10:00:00Z`;
+  const stored = async (sourceId) =>
+    (
+      await pool.query(
+        "SELECT payload->>'amountMinor' amount,payload->>'fetchedAt' fetched FROM provider_observations WHERE source_id=$1 ORDER BY fetched_at,id",
+        [sourceId]
+      )
+    ).rows.map((r) => `${r.amount} ${r.fetched}`);
+  try {
+    await store.migrate();
+    const obs = {
+      provider: 'redbark',
+      sourceId: 'one',
+      accountId: 'bank',
+      currency: 'AUD',
+      amountMinor: '-1000',
+      status: 'posted',
+      date: '2026-09-01',
+      description: 'Coffee',
+      category: 'Dining',
+      kind: 'expense',
+      raw: { provider: 'evidence', amount: -10 }
+    };
+    await store.ingest({ ...obs, fetchedAt: at(1) });
+    await store.ingest({ ...obs, fetchedAt: at(2) });
+    await store.ingest(Object.fromEntries(Object.entries({ ...obs, fetchedAt: at(3) }).reverse()));
+    assert.deepEqual(await stored('one'), [`-1000 ${at(1)}`]);
+    await store.ingest({ ...obs, amountMinor: '-1100', fetchedAt: at(4) });
+    await store.ingest({ ...obs, amountMinor: '-1100', fetchedAt: at(5) });
+    assert.deepEqual(await stored('one'), [`-1000 ${at(1)}`, `-1100 ${at(4)}`]);
+    // A return to an earlier state is a change, and the latest row must say so.
+    await store.ingest({ ...obs, fetchedAt: at(6) });
+    await store.ingest({ ...obs, fetchedAt: at(7) });
+    assert.deepEqual(await stored('one'), [`-1000 ${at(1)}`, `-1100 ${at(4)}`, `-1000 ${at(6)}`]);
+    assert.equal((await store.listTransactions())[0].amountMinor, '-1000');
+
+    // Rows as every poll used to store them: one per fetch, changed or unchanged.
+    const transactionId = (await pool.query("SELECT transaction_id FROM source_aliases WHERE source_id='one'")).rows[0]
+      .transaction_id;
+    const repeat = (sourceId, amount, day, transaction = transactionId) =>
+      pool.query(
+        "INSERT INTO provider_observations(mode,provider,account_id,source_id,transaction_id,fetched_at,payload,fingerprint) VALUES('live','redbark','bank',$1,$2,$3,$4,$5)",
+        [sourceId, transaction, at(day), { amountMinor: amount, fetchedAt: at(day) }, `${sourceId}-${day}`]
+      );
+    for (const [day, amount] of ['-1', '-1', '-1', '-2', '-2', '-1', '-1'].entries()) {
+      await repeat('repeated', amount, day + 1);
+    }
+
+    const other = (await store.ingest({ ...obs, sourceId: 'two', fetchedAt: at(1) })).id;
+    await repeat('moved', '-1', 1);
+    await repeat('moved', '-1', 2);
+    await repeat('moved', '-1', 3, other);
+    const rows = async () =>
+      (await pool.query('SELECT to_jsonb(p) row FROM provider_observations p ORDER BY id')).rows.map((r) => r.row);
+    const before = await rows();
+    const kept = new Set(['repeated-1', 'repeated-4', 'repeated-6', 'moved-1', 'moved-3']);
+    const expected = before.filter((r) => !/^(repeated|moved)-/.test(r.fingerprint) || kept.has(r.fingerprint));
+    assert.equal(before.length, 14);
+    assert.equal(expected.length, 9);
+    await store.migrate();
+    assert.deepEqual(await rows(), before);
+    await pool.query("DELETE FROM data_migrations WHERE name='018_repeated_observations'");
+    await store.migrate();
+    assert.deepEqual(await rows(), expected);
+    assert.deepEqual(await stored('repeated'), [`-1 ${at(1)}`, `-2 ${at(4)}`, `-1 ${at(6)}`]);
+    await assert.rejects(() => pool.query('DELETE FROM provider_observations'), /immutable/);
+    await store.ingest({ ...obs, sourceId: 'three', fetchedAt: at(1) });
+    assert.equal((await rows()).length, expected.length + 1);
+  } finally {
+    await pool.end();
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  }
+});
