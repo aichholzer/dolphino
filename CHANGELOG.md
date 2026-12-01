@@ -2,6 +2,12 @@
 
 All notable changes to dolphino are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## 0.2.28 - 2026-12-01
+
+### Fixed
+
+- A PocketSmith test listed the current month's transactions against a fixture dated October 2026, and failed from November on. It now lists all history.
+
 ## 0.2.27 - 2026-10-14
 
 ### Added

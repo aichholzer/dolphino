@@ -303,8 +303,9 @@ test('PocketSmith corrections, label removals, category rename/archive, historic
       allocationMinor: '0'
     });
     await f.grant('viewer', { accounts: [{ accountId: tx.accountId, access: 'view' }] });
-    assert.ok((await f.json('viewer', '/api/transactions')).transactions.some((row) => row.id === tx.id));
-    assert.ok(!(await f.json('none', '/api/transactions')).transactions.some((row) => row.id === tx.id));
+    const history = '/api/transactions?allHistory=true';
+    assert.ok((await f.json('viewer', history)).transactions.some((row) => row.id === tx.id));
+    assert.ok(!(await f.json('none', history)).transactions.some((row) => row.id === tx.id));
     assert.ok(!(await f.json('none', '/api/categories')).catalog.some((row) => row.category === originalCategory));
     await f.store.correctTransaction(tx.id, { tags: ['local', 'work'], note: 'Keep my manual note' });
     f.data.transactions[0].category.title = 'Journeys';
