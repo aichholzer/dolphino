@@ -2,6 +2,12 @@
 
 All notable changes to dolphino are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## 0.2.30 - 2026-12-01
+
+### Fixed
+
+- The demo browser check exported September 2026, a month the demo data stopped covering in November. It now exports the month on screen.
+
 ## 0.2.29 - 2026-12-01
 
 ### Fixed
