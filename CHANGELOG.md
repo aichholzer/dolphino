@@ -2,6 +2,13 @@
 
 All notable changes to dolphino are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## 0.2.31 - 2026-12-01
+
+### Changed
+
+- Raw Redbark responses are kept for three days. Each fetch deletes the older ones, and a response stays immutable until it is that old. Every transaction's provider record remains in its observation.
+- The first start after upgrading empties the raw response log once and returns its space to the disk.
+
 ## 0.2.30 - 2026-12-01
 
 ### Fixed

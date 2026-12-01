@@ -39,6 +39,9 @@ export async function ensureRedbarkSchema(pool) {
     ALTER TABLE redbark_jobs ADD COLUMN IF NOT EXISTS account_fingerprint text;
     CREATE TABLE IF NOT EXISTS redbark_fetches (id bigserial PRIMARY KEY, account_id text NOT NULL, fetched_at timestamptz NOT NULL, raw jsonb NOT NULL);
     CREATE OR REPLACE FUNCTION reject_redbark_evidence_changes() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF TG_OP='DELETE' AND TG_TABLE_NAME='redbark_fetches' THEN
+        IF OLD.fetched_at < now() - interval '3 days' THEN RETURN OLD; END IF;
+      END IF;
       IF TG_OP='DELETE' AND TG_TABLE_NAME='redbark_fetches' AND to_regprocedure('account_purge_allowed(text,text)') IS NOT NULL THEN
         IF account_purge_allowed('live',OLD.account_id) THEN RETURN OLD; END IF;
       END IF;
@@ -47,6 +50,13 @@ export async function ensureRedbarkSchema(pool) {
     CREATE TRIGGER immutable_redbark_fetches BEFORE UPDATE OR DELETE ON redbark_fetches FOR EACH ROW EXECUTE FUNCTION reject_redbark_evidence_changes();
     DROP TRIGGER IF EXISTS immutable_redbark_receipts ON redbark_receipts;
     CREATE TRIGGER immutable_redbark_receipts BEFORE UPDATE OR DELETE ON redbark_receipts FOR EACH ROW EXECUTE FUNCTION reject_redbark_evidence_changes();
+    CREATE TABLE IF NOT EXISTS data_migrations (name text PRIMARY KEY);
+    DO $$ BEGIN
+      IF NOT EXISTS(SELECT 1 FROM data_migrations WHERE name='redbark_fetch_retention') THEN
+        TRUNCATE redbark_fetches;
+        INSERT INTO data_migrations(name) VALUES('redbark_fetch_retention');
+      END IF;
+    END $$;
   `);
 }
 
@@ -313,6 +323,8 @@ export function createRedbarkIntegration({
               coverage: { from, to }
             })
           ]);
+          // Raw responses are a debugging aid. The trigger lets rows older than three days go.
+          await c.query("DELETE FROM redbark_fetches WHERE fetched_at < now() - interval '3 days'");
           return true;
         },
         { refresh: false }

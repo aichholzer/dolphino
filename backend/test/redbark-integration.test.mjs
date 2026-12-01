@@ -145,11 +145,18 @@ test('mocked live import preserves source evidence and Retry-After gates all job
   try {
     await integration.init();
     await integration.testConnection();
+    await pool.query(
+      `INSERT INTO redbark_fetches(account_id,fetched_at,raw) VALUES('acct_A',now()-interval '73 hours','{"age":73}'),('acct_A',now()-interval '71 hours','{"age":71}')`
+    );
     await integration.tick();
     assert.equal(batches.length, 1);
     assert.equal(batches[0].transactions[0].amountMinor, '-1234');
     assert.equal(batches[0].account.balanceMinor, '10000');
-    assert.equal((await pool.query('SELECT * FROM redbark_fetches')).rowCount, 1);
+    // A fetch prunes raw responses older than three days. Younger ones stay immutable.
+    const ages = (await pool.query("SELECT raw->>'age' age FROM redbark_fetches ORDER BY id")).rows.map((r) => r.age);
+    assert.deepEqual(ages, ['71', null]);
+    await assert.rejects(pool.query('DELETE FROM redbark_fetches'), /immutable/);
+    await assert.rejects(pool.query("UPDATE redbark_fetches SET raw='{}'"), /immutable/);
     await pool.query("INSERT INTO redbark_jobs(dedupe_key,account_fingerprint) VALUES('manual-1',$1),('manual-2',$1)", [
       redbarkAccountFingerprint('fake')
     ]);
@@ -160,6 +167,13 @@ test('mocked live import preserves source evidence and Retry-After gates all job
     assert.equal(calls, afterFailure, 'another queued job cannot evade Retry-After');
     assert.equal((await integration.status()).lastError, 'provider_http_429 on accounts');
     assert.equal((await pool.query("SELECT * FROM redbark_jobs WHERE status='queued'")).rowCount, 2);
+    // The upgrade empties the raw response log once. A later start leaves it alone.
+    await pool.query("DELETE FROM data_migrations WHERE name='redbark_fetch_retention'");
+    await integration.init();
+    assert.equal((await pool.query('SELECT * FROM redbark_fetches')).rowCount, 0);
+    await pool.query("INSERT INTO redbark_fetches(account_id,fetched_at,raw) VALUES('acct_A',now(),'{}')");
+    await integration.init();
+    assert.equal((await pool.query('SELECT * FROM redbark_fetches')).rowCount, 1);
   } finally {
     await pool.end();
     await admin.query(`DROP SCHEMA ${schema} CASCADE`);
